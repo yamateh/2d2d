@@ -13,11 +13,8 @@ on:
 env:
   ZINE_VERSION: v0.13.0
 
-# Sets permissions of the GITHUB_TOKEN to allow deployment to GitHub Pages
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 jobs:
   build:
@@ -32,18 +29,29 @@ jobs:
           wget https://github.com/zineland/zine/releases/download/$ZINE_VERSION/zine-x86_64-unknown-linux-gnu.tar.gz -O zine.tar.gz
           tar xvf zine.tar.gz
           ./zine build
-      - name: Upload artifact
-        uses: actions/upload-pages-artifact@v1
-        with:
-          path: ./build
 
-  deploy:
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    runs-on: ubuntu-latest
-    needs: build
-    steps:
-      - name: Deploy to GitHub Pages
-        id: deployment
-        uses: actions/deploy-pages@v1
+      - name: Log in to Azure
+        if: github.event_name == 'push'
+        uses: azure/login@v1
+        with:
+          creds: ${{ secrets.AZURE_CREDENTIALS }}
+
+      - name: Upload to blob storage
+        if: github.event_name == 'push'
+        uses: azure/CLI@v1
+        env:
+          AZURE_STORAGE_KEY: ${{ secrets.AZURE_STORAGE_KEY }}
+        with:
+          inlineScript: |
+            az storage blob sync -c '$web' -s ./build --account-name '2d2d'
+
+      - name: Purge CDN endpoint
+        if: github.event_name == 'push'
+        uses: azure/CLI@v1
+        with:
+          inlineScript: |
+            az cdn endpoint purge --content-paths "/*" --profile-name "2d2d-cdn" --name "2d2d" --resource-group "2d2d"
+
+      - name: Log out from Azure
+        if: always() && github.event_name == 'push'
+        run: az logout
